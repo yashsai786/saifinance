@@ -76,3 +76,13 @@ For a loan that started before today, select Existing loan with an opening balan
 ### Vercel
 
 Import the repository as a Vite project. The root vercel.json serves the built React app, rewrites deep links to index.html, and directs /api requests to the Express function. Configure the Firebase and ImageKit environment variables in Vercel and redeploy after changes. Check a hard refresh on /customers and make sure /api/health returns JSON. The default Vercel Functions payload limits can reject collateral photos that work with the standalone server.
+
+## Loan search and collateral gallery
+
+The Customers screen searches all loans by customer name prefix, exact original loan amount, or both. Each customer's loan history can filter by amount and date taken. Active and closed loans appear in separate sections, newest loan date first in each section.
+
+Open Collateral photos on a gold or silver loan to select and upload multiple images. Each red cross removes only that photo after confirmation. Existing primary photos appear in the gallery.
+
+- GET /api/customers/loan-search accepts name and amountPaise query filters.
+- GET and POST /api/loans/:loanId/collateral-photos list photos and append a photo.
+- GET and DELETE /api/loans/:loanId/collateral-photos/:photoId fetch and remove a specific photo.

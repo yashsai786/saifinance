@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { CollateralPhoto } from './CollateralPhoto.jsx';
+import { CollateralGallery } from './CollateralPhoto.jsx';
+import { loanMatches, newestLoanFirst } from '../server/loanSearch.js';
 import { requestApi } from './api.js';
 
 const collateral = { gold: 'Gold', silver: 'Silver', vehicle: 'Vehicle', house: 'House', unsecured: 'Unsecured', other: 'Other' };
@@ -23,6 +24,8 @@ export function Loans() {
   const [amount, setAmount] = useState('');
   const [rate, setRate] = useState('');
   const [tenure, setTenure] = useState('');
+  const [filterAmount, setFilterAmount] = useState('');
+  const [filterDate, setFilterDate] = useState('');
   const [loanDate, setLoanDate] = useState('');
   const [existing, setExisting] = useState(false);
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
@@ -89,8 +92,7 @@ export function Loans() {
           } } : {}),
         }),
       });
-      setRecords((current) => [loan, ...(current ?? [])].sort((a, b) =>
-        b.loanDate.localeCompare(a.loanDate) || b.createdAt.localeCompare(a.createdAt)));
+      setRecords((current) => [loan, ...(current ?? [])].sort(newestLoanFirst));
       setNotice('Loan created.');
       form.reset();
       setAmount('');
@@ -175,25 +177,43 @@ export function Loans() {
           </form>
           <section>
             <h2 className="font-semibold">Loan history</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="text-sm">Exact loan amount (₹)
+                <input className={field} type="number" min="0.01" step="0.01" value={filterAmount} onChange={(event) => setFilterAmount(event.target.value)} />
+              </label>
+              <label className="text-sm">Date taken
+                <input className={field} type="date" value={filterDate} onChange={(event) => setFilterDate(event.target.value)} />
+              </label>
+            </div>
+            {(filterAmount || filterDate) && <button type="button" className="mt-2 text-sm text-emerald-800 underline" onClick={() => {
+              setFilterAmount('');
+              setFilterDate('');
+            }}>Clear filters</button>}
             {returnError && <p role="alert" className="text-red-700">{returnError}</p>}
-            {records.length === 0 && <p className="mt-3 text-slate-600">No loans yet.</p>}
-            <ul className="mt-3 divide-y divide-slate-200">
-              {records.map((loan) => <li key={loan.id} className="py-3">
-                <p className="font-medium">{money(loan.principalPaise)} · {collateral[loan.collateralType]}</p>
-                <p className="text-sm text-slate-600">{loan.loanDate} · {plans[loan.plan]} · {loan.monthlyRateBasisPoints / 100}% monthly · {loan.status === "closed" ? "Closed" : "Active"}</p>
-                {loan.openingBalance && <p className="text-sm text-slate-600">
-                  Opening balance {loan.openingBalance.date} · {money(loan.openingBalance.principal)} principal · {money(loan.openingBalance.interest)} interest
-                  {loan.plan === 'fixedEmi' && ' · ' + loan.openingBalance.paidEmis + ' EMIs already paid'}
-                </p>}
-                <Link className="text-emerald-800 underline" to={loan.id + "/payments"}>Payments</Link>
-                {loan.status === "closed" && loan.collateralType !== "unsecured" && (loan.collateralReturnedAt ? (
-                  <p className="text-sm">Collateral returned</p>
-                ) : (
-                  <button className="ml-3 text-emerald-800 underline" type="button" disabled={returningId !== null} onClick={() => markReturned(loan)}>Mark collateral returned</button>
-                ))}
-                {(loan.collateralType === "gold" || loan.collateralType === "silver") && <CollateralPhoto loanId={loan.id} />}
-              </li>)}
-            </ul>
+            {['active', 'closed'].map((status) => {
+              const group = records.filter((loan) => loan.status === status && loanMatches(loan, filterAmount, filterDate)).sort(newestLoanFirst);
+              return <div key={status} className="mt-5 rounded-xl border border-slate-200 px-4 py-3">
+                <h3 className="font-semibold">{status === 'active' ? 'Active loans' : 'Closed loans'} <span className="text-sm font-normal text-slate-500">({group.length})</span></h3>
+                {group.length === 0 && <p className="mt-2 text-sm text-slate-600">No {status} loans.</p>}
+                <ul className="mt-3 divide-y divide-slate-200">
+                  {group.map((loan) => <li key={loan.id} className="py-3">
+                    <p className="font-medium">{money(loan.principalPaise)} · {collateral[loan.collateralType]}</p>
+                    <p className="text-sm text-slate-600">{loan.loanDate} · {plans[loan.plan]} · {loan.monthlyRateBasisPoints / 100}% monthly · {loan.status === "closed" ? "Closed" : "Active"}</p>
+                    {loan.openingBalance && <p className="text-sm text-slate-600">
+                      Opening balance {loan.openingBalance.date} · {money(loan.openingBalance.principal)} principal · {money(loan.openingBalance.interest)} interest
+                      {loan.plan === 'fixedEmi' && ' · ' + loan.openingBalance.paidEmis + ' EMIs already paid'}
+                    </p>}
+                    <Link className="text-emerald-800 underline" to={loan.id + "/payments"}>Payments</Link>
+                    {loan.status === "closed" && loan.collateralType !== "unsecured" && (loan.collateralReturnedAt ? (
+                      <p className="text-sm">Collateral returned</p>
+                    ) : (
+                      <button className="ml-3 text-emerald-800 underline" type="button" disabled={returningId !== null} onClick={() => markReturned(loan)}>Mark collateral returned</button>
+                    ))}
+                    {(loan.collateralType === "gold" || loan.collateralType === "silver") && <CollateralGallery loanId={loan.id} />}
+                  </li>)}
+                </ul>
+              </div>;
+            })}
           </section>
         </div>
       )}

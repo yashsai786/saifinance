@@ -11,37 +11,61 @@ photosRouter.param('loanId', (request, response, next, id) => {
   next();
 });
 
-function references(id) {
+photosRouter.param('photoId', (request, response, next, id) => {
+  if (id !== 'primary' && !/^[A-Za-z0-9]{20}$/.test(id)) {
+    return response.status(404).json({ error: 'Photo not found' });
+  }
+  next();
+});
+
+function references(id, photoId = 'primary') {
   const loan = db.collection('loans').doc(id);
-  return { loan, photo: loan.collection('collateralPhotos').doc('primary') };
+  const collection = loan.collection('collateralPhotos');
+  return { loan, collection, photo: collection.doc(photoId) };
 }
 
-photosRouter.get('/:loanId/collateral-photo', async (request, response) => {
-  const snapshot = await references(request.params.loanId).photo.get();
+photosRouter.get('/:loanId/collateral-photos', async (request, response) => {
+  const { loan, collection } = references(request.params.loanId);
+  if (!(await loan.get()).exists) return response.status(404).json({ error: 'Loan not found' });
+  const snapshot = await collection.select('createdAt').get();
+  const photos = snapshot.docs.map((doc) => ({ id: doc.id, createdAt: doc.get('createdAt') ?? '' }));
+  photos.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  response.json({ photos });
+});
+
+photosRouter.get(['/:loanId/collateral-photo', '/:loanId/collateral-photos/:photoId'], async (request, response) => {
+  const snapshot = await references(request.params.loanId, request.params.photoId).photo.get();
   if (!snapshot.exists) return response.status(404).json({ error: 'Photo not found' });
   const { contentType, bytes, filePath } = snapshot.data();
   const image = filePath ? await downloadPhoto(filePath) : Buffer.from(bytes);
   response.set('X-Content-Type-Options', 'nosniff').type(contentType).send(image);
 });
 
-photosRouter.put('/:loanId/collateral-photo', readImage, async (request, response) => {
+async function savePhoto(request, response) {
   const bytes = request.body;
   if (!Buffer.isBuffer(bytes)) return response.status(400).json({ error: 'Upload a JPEG or PNG image' });
   const jpeg = bytes.length > 3 && bytes.subarray(0, 3).equals(Buffer.from([255, 216, 255]));
   const png = bytes.length > 8 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   if (!jpeg && !png) return response.status(400).json({ error: 'Upload a valid JPEG or PNG image' });
-  const { loan, photo } = references(request.params.loanId);
+  const { loan, collection, photo: primary } = references(request.params.loanId);
+  const append = request.method === "POST";
+  const photo = append ? collection.doc() : primary;
   const snapshot = await loan.get();
   if (!snapshot.exists) return response.status(404).json({ error: 'Loan not found' });
   const type = snapshot.get('collateralType');
   if (type !== 'gold' && type !== 'silver') return response.status(400).json({ error: 'Photo uploads are for gold and silver loans' });
 
   const uploaded = await uploadPhoto(bytes, jpeg ? 'image/jpeg' : 'image/png');
+  const createdAt = new Date().toISOString();
   let previous;
   try {
+    if (append) {
+      await photo.create({ ...uploaded, createdAt });
+      return response.status(201).json({ id: photo.id, createdAt });
+    }
     previous = await db.runTransaction(async (transaction) => {
       const current = await transaction.get(photo);
-      transaction.set(photo, uploaded);
+      transaction.set(photo, { ...uploaded, createdAt });
       return current.get('fileId');
     });
   } catch (error) {
@@ -50,7 +74,11 @@ photosRouter.put('/:loanId/collateral-photo', readImage, async (request, respons
   }
   await cleanUp(previous);
   response.sendStatus(204);
-});
+}
+
+photosRouter.put('/:loanId/collateral-photo', readImage, savePhoto);
+photosRouter.post('/:loanId/collateral-photos', readImage, savePhoto);
+
 async function cleanUp(fileId) {
   if (!fileId) return;
   try {
@@ -60,8 +88,8 @@ async function cleanUp(fileId) {
   }
 }
 
-photosRouter.delete('/:loanId/collateral-photo', async (request, response) => {
-  const { loan, photo } = references(request.params.loanId);
+photosRouter.delete(['/:loanId/collateral-photo', '/:loanId/collateral-photos/:photoId'], async (request, response) => {
+  const { loan, photo } = references(request.params.loanId, request.params.photoId);
   if (!(await loan.get()).exists) return response.status(404).json({ error: 'Loan not found' });
   const current = await photo.get();
   if (current.exists) {
