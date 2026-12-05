@@ -72,3 +72,7 @@ Open View receipt on any saved payment to print it or save it as a PDF from the 
 An administrator can open a loan's Payment history, choose Reverse payment, and record the reason. The original entry and its audit details remain visible. Balances and totals are recalculated using the remaining entries. Reverse a dependent later settlement first if the correction would change that settlement. If collateral is already recorded as returned, the app blocks reopening until the custody record is resolved.
 
 For a loan that started before today, select Existing loan with an opening balance. Enter the snapshot date and interest already accrued and unpaid. For a fixed EMI loan, enter the number of fully paid EMIs. For other plans, enter the principal still unpaid. Payment history starts at the snapshot. The original loan date remains the anchor for future dues.
+
+### Vercel
+
+Import the repository as a Vite project. The root vercel.json serves the built React app, rewrites deep links to index.html, and directs /api requests to the Express function. Configure the Firebase and ImageKit environment variables in Vercel and redeploy after changes. Check a hard refresh on /customers and make sure /api/health returns JSON. The default Vercel Functions payload limits can reject collateral photos that work with the standalone server.
